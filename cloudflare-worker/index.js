@@ -4,7 +4,7 @@
  */
 
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
     const cors = {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, OPTIONS',
@@ -29,7 +29,7 @@ export default {
 
     // ── Method 1: InnerTube Android ────────────────────────────────────────
     try {
-      const snippets = await fetchInnerTube(videoId);
+      const snippets = await fetchInnerTube(videoId, env);
       if (snippets.length) return json(snippets, 200, cors);
       errors.push('InnerTube: empty transcript');
     } catch (e) { errors.push(`InnerTube: ${e.message}`); }
@@ -70,9 +70,13 @@ function parseJsonTranscript(data) {
   });
 }
 
-async function fetchInnerTube(videoId) {
+async function fetchInnerTube(videoId, env = {}) {
+  const apiKey = env?.INNERTUBE_API_KEY || '';
+  const url = apiKey
+    ? `https://www.youtube.com/youtubei/v1/player?key=${encodeURIComponent(apiKey)}`
+    : 'https://www.youtube.com/youtubei/v1/player';
   const resp = await fetch(
-    'https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8',
+    url,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

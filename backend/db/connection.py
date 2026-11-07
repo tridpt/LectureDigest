@@ -49,6 +49,38 @@ if USE_POSTGRES:
             f"Check the DATABASE_URL env var. Original error: {_pg_err}"
         ) from _pg_err
 
+    _UPSERT_CONFLICT_KEYS = {
+        "password_reset_tokens": ("token",),
+        "blocked_emails": ("email",),
+        "analysis_cache": ("cache_key",),
+        "history": ("entry_id",),
+        "shared_notes": ("share_id",),
+        "user_kv_store": ("user_id", "data_key"),
+        "chat_room_bans": ("room_id", "user_id"),
+        "chat_room_mutes": ("room_id", "user_id"),
+        "room_videos": ("room_id", "video_id"),
+    }
+
+    def _rewrite_insert_or_replace(sql: str) -> str:
+        import re as _re
+        sql_out = _re.sub(r"INSERT\s+OR\s+REPLACE\s+INTO", "INSERT INTO", sql, flags=_re.IGNORECASE)
+        if "ON CONFLICT" in sql_out.upper():
+            return sql_out
+        m = _re.search(r"INSERT\s+INTO\s+(\w+)\s*\(([^)]+)\)", sql_out, flags=_re.IGNORECASE)
+        if not m:
+            return sql_out
+        table = m.group(1).strip().lower()
+        cols = [c.strip() for c in m.group(2).split(",") if c.strip()]
+        pk_cols = _UPSERT_CONFLICT_KEYS.get(table, (cols[0],) if cols else ())
+        if not pk_cols:
+            return sql_out
+        update_cols = [c for c in cols if c.lower() not in {k.lower() for k in pk_cols}]
+        base_sql = sql_out.rstrip().rstrip(";")
+        if update_cols:
+            set_clause = ", ".join(f"{c} = EXCLUDED.{c}" for c in update_cols)
+            return f"{base_sql} ON CONFLICT ({', '.join(pk_cols)}) DO UPDATE SET {set_clause}"
+        return f"{base_sql} ON CONFLICT ({', '.join(pk_cols)}) DO NOTHING"
+
     class PgCursorWrapper:
         """Wraps a psycopg2 cursor to behave like sqlite3 cursor (dict access on rows)."""
         def __init__(self, cursor):
@@ -60,8 +92,8 @@ if USE_POSTGRES:
             # Convert ? to %s
             sql = sql.replace("?", "%s")
             # Convert SQLite-specific INSERT syntax
-            if "INSERT OR REPLACE INTO" in sql:
-                sql = sql.replace("INSERT OR REPLACE INTO", "INSERT INTO")
+            if "INSERT OR REPLACE INTO" in sql.upper():
+                sql = _rewrite_insert_or_replace(sql)
             if "INSERT OR IGNORE INTO" in sql:
                 sql = sql.replace("INSERT OR IGNORE INTO", "INSERT INTO")
                 if "ON CONFLICT" not in sql:

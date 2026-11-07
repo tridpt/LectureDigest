@@ -99,7 +99,7 @@ def db_delete_history(entry_id: str, user_id=None):
     if user_id:
         conn.execute("DELETE FROM history WHERE entry_id = ? AND user_id = ?", (entry_id, user_id))
     else:
-        conn.execute("DELETE FROM history WHERE entry_id = ?", (entry_id,))
+        conn.execute("DELETE FROM history WHERE entry_id = ? AND user_id IS NULL", (entry_id,))
     conn.commit()
     conn.close()
 

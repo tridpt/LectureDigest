@@ -525,6 +525,7 @@ async def join_room(room_id: str, request: Request):
         (msg_id, room_id, '__system__', f'👋 {display_name} đã tham gia phòng', now)
     )
     conn.commit()
+    conn.close()
 
     return {"ok": True}
 
@@ -557,6 +558,7 @@ async def leave_room(room_id: str, request: Request):
         (msg_id, room_id, '__system__', f'🚪 {display_name} đã rời phòng', now)
     )
     conn.commit()
+    conn.close()
 
     return {"ok": True}
 
@@ -590,6 +592,7 @@ async def transfer_ownership(room_id: str, new_owner_id: int, request: Request):
         (msg_id, room_id, '__system__', f'👑 {old_name} đã chuyển quyền chủ phòng cho {new_info["username"]}', now)
     )
     conn.commit()
+    conn.close()
 
     # Notify new owner
     room_name = room["name"] if room else "phòng chat"
@@ -621,6 +624,7 @@ async def delete_room(room_id: str, request: Request):
     conn.execute("DELETE FROM chat_room_members WHERE room_id = ?", (room_id,))
     conn.execute("DELETE FROM chat_rooms WHERE id = ?", (room_id,))
     conn.commit()
+    conn.close()
 
     return {"ok": True}
 
@@ -693,6 +697,7 @@ async def get_messages(room_id: str, request: Request, limit: int = 50, before: 
         "SELECT last_read_at, notif_muted FROM chat_room_members WHERE room_id = ? AND user_id = ?",
         (room_id, user["id"])
     ).fetchone()
+    conn.close()
     last_read = member_row["last_read_at"] if member_row and "last_read_at" in member_row.keys() else 0
     notif_muted = bool(member_row["notif_muted"]) if member_row and "notif_muted" in member_row.keys() else False
 
@@ -917,6 +922,7 @@ async def mark_read(room_id: str, request: Request):
         (time.time(), room_id, user["id"])
     )
     conn.commit()
+    conn.close()
     return {"ok": True}
 
 
@@ -933,6 +939,7 @@ async def get_unread_count(room_id: str, request: Request):
         (room_id, user["id"])
     ).fetchone()
     if not member:
+        conn.close()
         return {"unread": 0}
 
     last_read = member["last_read_at"] if "last_read_at" in member.keys() else 0
@@ -941,6 +948,7 @@ async def get_unread_count(room_id: str, request: Request):
         "SELECT COUNT(*) as c FROM chat_messages WHERE room_id = ? AND created_at > ? AND user_id != ?",
         (room_id, last_read or 0, user["id"])
     ).fetchone()["c"]
+    conn.close()
 
     return {"unread": count, "last_read_at": last_read}
 
@@ -958,6 +966,7 @@ async def toggle_notifications(room_id: str, request: Request):
         (room_id, user["id"])
     ).fetchone()
     if not row:
+        conn.close()
         raise HTTPException(status_code=400, detail="Not a member")
 
     current = row["notif_muted"] if "notif_muted" in row.keys() else 0
@@ -967,6 +976,7 @@ async def toggle_notifications(room_id: str, request: Request):
         (new_val, room_id, user["id"])
     )
     conn.commit()
+    conn.close()
     return {"ok": True, "muted": bool(new_val)}
 
 
@@ -1008,6 +1018,7 @@ async def lock_chat(room_id: str, body: LockChatBody, request: Request):
         (msg_id, room_id, '__system__', sys_content, now)
     )
     conn.commit()
+    conn.close()
 
     return {"ok": True, "locked": body.locked}
 
@@ -1089,6 +1100,7 @@ async def send_message(room_id: str, body: SendMessageBody, request: Request):
                         )
                         break
 
+    conn.close()
     user_info = _get_user_info(user["id"])
     return {
         "ok": True,
@@ -1118,16 +1130,19 @@ async def delete_message(room_id: str, msg_id: str, request: Request):
         (msg_id, room_id)
     ).fetchone()
     if not msg:
+        conn.close()
         raise HTTPException(status_code=404, detail="Message not found")
 
     is_author = str(msg["user_id"]) == str(user["id"])
     is_admin = _is_room_admin(room_id, user["id"])
 
     if not is_author and not is_admin:
+        conn.close()
         raise HTTPException(status_code=403, detail="Cannot delete this message")
 
     conn.execute("DELETE FROM chat_messages WHERE id = ?", (msg_id,))
     conn.commit()
+    conn.close()
 
     return {"ok": True}
 
@@ -1166,6 +1181,7 @@ async def kick_member(room_id: str, target_user_id: int, request: Request, delet
         (sys_msg_id, room_id, '__system__', f'⛔ {target_info["username"]} đã bị kick', now)
     )
     conn.commit()
+    conn.close()
     return {"ok": True}
 
 
@@ -1198,6 +1214,7 @@ async def ban_member(room_id: str, target_user_id: int, request: Request, delete
         (sys_msg_id, room_id, '__system__', f'🚫 {target_info["username"]} đã bị chặn', now)
     )
     conn.commit()
+    conn.close()
     return {"ok": True}
 
 
@@ -1213,6 +1230,7 @@ async def unban_member(room_id: str, target_user_id: int, request: Request):
     conn = get_db()
     conn.execute("DELETE FROM chat_room_bans WHERE room_id = ? AND user_id = ?", (room_id, target_user_id))
     conn.commit()
+    conn.close()
     return {"ok": True}
 
 
@@ -1242,6 +1260,7 @@ async def mute_member(room_id: str, target_user_id: int, request: Request, body:
         (room_id, target_user_id, user["id"], muted_until, time.time())
     )
     conn.commit()
+    conn.close()
 
     duration_labels = {'1h': '1 giờ', '6h': '6 giờ', '1d': '1 ngày', '3d': '3 ngày', '7d': '7 ngày'}
     return {"ok": True, "duration": duration_labels.get(body.duration, '1 giờ'), "muted_until": muted_until}
@@ -1259,6 +1278,7 @@ async def unmute_member(room_id: str, target_user_id: int, request: Request):
     conn = get_db()
     conn.execute("DELETE FROM chat_room_mutes WHERE room_id = ? AND user_id = ?", (room_id, target_user_id))
     conn.commit()
+    conn.close()
     return {"ok": True}
 
 
@@ -1310,6 +1330,7 @@ async def get_members(room_id: str, request: Request):
                 "banned_at": br["banned_at"],
             })
 
+    conn.close()
     return {"members": members, "banned": banned}
 
 
@@ -1325,6 +1346,7 @@ async def pin_message(room_id: str, msg_id: str, request: Request):
     conn = get_db()
     msg = conn.execute("SELECT pinned FROM chat_messages WHERE id = ? AND room_id = ?", (msg_id, room_id)).fetchone()
     if not msg:
+        conn.close()
         raise HTTPException(status_code=404, detail="Message not found")
 
     new_val = 0 if msg["pinned"] else 1
@@ -1335,10 +1357,12 @@ async def pin_message(room_id: str, msg_id: str, request: Request):
             "SELECT COUNT(*) as c FROM chat_messages WHERE room_id = ? AND pinned = 1", (room_id,)
         ).fetchone()["c"]
         if pin_count >= 3:
+            conn.close()
             raise HTTPException(status_code=400, detail="Tối đa 3 tin nhắn được ghim (chỉ chủ phòng mới ghim không giới hạn)")
 
     conn.execute("UPDATE chat_messages SET pinned = ? WHERE id = ?", (new_val, msg_id))
     conn.commit()
+    conn.close()
     return {"ok": True, "pinned": bool(new_val)}
 
 
@@ -1356,6 +1380,7 @@ async def get_pinned_messages(room_id: str, request: Request):
         "SELECT id, user_id, content, image_url, created_at FROM chat_messages WHERE room_id = ? AND pinned = 1 ORDER BY created_at DESC",
         (room_id,)
     ).fetchall()
+    conn.close()
 
     messages = []
     for row in rows:
@@ -1407,6 +1432,7 @@ async def edit_room(room_id: str, body: EditRoomBody, request: Request):
         params.append(room_id)
         conn.execute(f"UPDATE chat_rooms SET {', '.join(updates)} WHERE id = ?", params)
         conn.commit()
+    conn.close()
 
     return {"ok": True}
 
@@ -1423,6 +1449,7 @@ async def clear_all_messages(room_id: str, request: Request):
     conn = get_db()
     conn.execute("DELETE FROM chat_messages WHERE room_id = ?", (room_id,))
     conn.commit()
+    conn.close()
     return {"ok": True}
 
 
@@ -1446,6 +1473,7 @@ async def promote_to_admin(room_id: str, target_user_id: int, request: Request):
         "SELECT 1 FROM chat_room_members WHERE room_id = ? AND user_id = ?", (room_id, target_user_id)
     ).fetchone()
     if not member:
+        conn.close()
         raise HTTPException(status_code=404, detail="Người này không phải thành viên")
 
     conn.execute(
@@ -1453,6 +1481,7 @@ async def promote_to_admin(room_id: str, target_user_id: int, request: Request):
         (room_id, target_user_id)
     )
     conn.commit()
+    conn.close()
     return {"ok": True}
 
 
@@ -1471,6 +1500,7 @@ async def demote_from_admin(room_id: str, target_user_id: int, request: Request)
         (room_id, target_user_id)
     )
     conn.commit()
+    conn.close()
     return {"ok": True}
 
 
@@ -1495,6 +1525,7 @@ async def report_message(room_id: str, msg_id: str, request: Request, body: Repo
     conn = get_db()
     msg = conn.execute("SELECT 1 FROM chat_messages WHERE id = ? AND room_id = ?", (msg_id, room_id)).fetchone()
     if not msg:
+        conn.close()
         raise HTTPException(status_code=404, detail="Tin nhắn không tồn tại")
 
     # Check not already reported by this user
@@ -1503,6 +1534,7 @@ async def report_message(room_id: str, msg_id: str, request: Request, body: Repo
         (room_id, msg_id, user["id"])
     ).fetchone()
     if existing:
+        conn.close()
         raise HTTPException(status_code=400, detail="Bạn đã báo cáo tin nhắn này rồi")
 
     conn.execute(
@@ -1538,6 +1570,7 @@ async def report_message(room_id: str, msg_id: str, request: Request, body: Repo
                     "/chat"
                 )
 
+    conn.close()
     return {"ok": True, "message": "Đã báo cáo tin nhắn"}
 
 
@@ -1565,6 +1598,7 @@ async def get_reports(room_id: str, request: Request):
         WHERE cr.room_id = ? AND cr.status = 'pending'
         ORDER BY cr.created_at DESC
     """, (room_id,)).fetchall()
+    conn.close()
 
     room = _get_room(room_id)
     return {"reports": [{
@@ -1594,6 +1628,7 @@ async def dismiss_report(room_id: str, report_id: int, request: Request):
     conn = get_db()
     conn.execute("UPDATE chat_reports SET status = 'dismissed' WHERE id = ? AND room_id = ?", (report_id, room_id))
     conn.commit()
+    conn.close()
     return {"ok": True}
 
 

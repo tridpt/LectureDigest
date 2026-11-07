@@ -399,7 +399,7 @@ class BodySizeLimitMiddleware:
             return
 
         path = scope.get("path", "")
-        limit = _MAX_UPLOAD_BYTES if path == "/api/analyze-file" else _MAX_BODY_BYTES
+        limit = _MAX_UPLOAD_BYTES if path in ("/api/analyze-file", "/api/upload-analyze") else _MAX_BODY_BYTES
 
         # Fast path: reject up front when the declared size already exceeds the cap.
         headers = dict(scope.get("headers") or [])
